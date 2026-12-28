@@ -1,0 +1,33 @@
+# Checks only. This repository never deploys, and needs no Google Cloud credentials.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [plan, validation]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -input=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test -filter=tests/${{ matrix.test }}.tftest.hcl
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_usage.py
+      - run: tests/test_set_secret.sh
+      - run: shellcheck scripts/*.sh tests/*.sh

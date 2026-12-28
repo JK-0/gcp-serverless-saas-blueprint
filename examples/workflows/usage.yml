@@ -1,0 +1,27 @@
+# Copy to .github/workflows/ in your application's repository, together with
+# scripts/usage.py. Fails once usage reaches 80% of the monthly free allowance,
+# and GitHub emails you about the failure. It doesn't stop anything.
+name: Free allowance
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: python3 scripts/usage.py --projects "${{ vars.GCP_PROJECT_ID }}" --fail-at 80

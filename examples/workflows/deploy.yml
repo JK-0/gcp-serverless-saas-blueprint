@@ -1,0 +1,60 @@
+# Copy to .github/workflows/ in your application's repository. Builds one image,
+# runs migrations, then rolls it out to every app and job.
+#
+# Variables: GCP_PROJECT_ID, GCP_REGION, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT
+#            (from terraform output github_settings).
+# Your application's secrets live in Secret Manager, so GitHub stores none.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/orbit/app:${{ github.sha }}
+  CLOUDSDK_RUN_REGION: ${{ vars.GCP_REGION }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Run your tests here, before anything is deployed.
+
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "$REGISTRY" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      # A failed migration stops the deploy, and the old version keeps running.
+      - name: Migrate the database
+        run: |
+          gcloud run jobs update orbit-migrate --image "$IMAGE" --quiet
+          gcloud run jobs execute orbit-migrate --wait --quiet
+
+      # Cloud Run moves traffic only after the new version starts successfully.
+      - name: Deploy
+        run: |
+          gcloud run services update orbit-web --image "$IMAGE" --quiet
+          gcloud run services update orbit-api --image "$IMAGE" --quiet
+          gcloud run jobs update orbit-daily-report --image "$IMAGE" --quiet

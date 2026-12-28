@@ -1,0 +1,8 @@
+# Copy this file to backend.tf, set your bucket name, then run:
+# terraform init -migrate-state. See "Remote state" in docs/operations.md.
+terraform {
+  backend "gcs" {
+    bucket = "CHANGE-ME-tfstate"
+    prefix = "serverless-saas"
+  }
+}
